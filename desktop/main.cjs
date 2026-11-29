@@ -61,13 +61,14 @@ async function start() {
     await shell.openExternal(PLATFORM_PAGES[platform].signIn);
   });
   ipcMain.handle('browser-publish', async (event, input) => {
-    if (!trustedRenderer(event) || !PLATFORM_PAGES[input?.platform] || !/^[a-f0-9-]{36}$/.test(input.jobId) || !/^clip-[1-6]$/.test(input.clipId)) throw new Error('Invalid browser publishing request.');
+    if (!trustedRenderer(event) || !PLATFORM_PAGES[input?.platform] || !/^[a-f0-9-]{36}$/.test(input.jobId) || !/^clip-(?:[1-9]|10)$/.test(input.clipId)) throw new Error('Invalid browser publishing request.');
     const jobs = await (await fetch(`${appUrl}/api/jobs`)).json();
     const job = jobs.find(j => j.id === input.jobId && j.status === 'ready');
     const clip = job?.clips.find(c => c.id === input.clipId);
     const file = join(dataPath, input.jobId, `${input.clipId}.mp4`);
     if (!clip || !existsSync(file)) throw new Error('Export this clip before opening the browser upload.');
-    clipboard.writeText(`${clip.title}\n\n${clip.description ?? clip.caption}`);
+    const {publicationDetails}=await import('../lib/metadata.mjs'),details=publicationDetails(clip);
+    clipboard.writeText(`${details.title}\n\n${details.description}`);
     shell.showItemInFolder(file);
     await shell.openExternal(PLATFORM_PAGES[input.platform].upload);
     return { status: 'awaiting_browser', fileName: `${input.clipId}.mp4` };

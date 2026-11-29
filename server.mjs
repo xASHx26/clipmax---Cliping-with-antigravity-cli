@@ -22,6 +22,9 @@ import { completeClipEnd } from './lib/context.mjs';
 import { FOCUSES, MOODS, MOMENTS, groundMood, resolveSound, planBatchSound, soundSeed } from './lib/mood.mjs';
 import { effectWave, backgroundWave, EFFECT_LENGTHS, BACKGROUNDS } from './lib/sounds.mjs';
 import { directClipSound } from './lib/sound-direction.mjs';
+import { editingBrief, clipCount } from './lib/editing-brief.mjs';
+import { compilationSelection, buildCompilation } from './lib/compilation.mjs';
+import { MUSIC_TRACKS, LICENSED_BACKGROUNDS, ensureMusic, musicTrack } from './lib/music-library.mjs';
 import { remixGeneratedSound, recoverSoundReedits } from './lib/remix-sound.mjs';
 import { clipAss } from './lib/captions.mjs';
 import { ManagedPublishing, managedStatus } from './lib/managed-publishing.mjs';
@@ -254,6 +257,23 @@ async function finishJob(job, dir, cues, config) {
     throwIfCancelled();
     await maybeAutoUpload(job, { accounts: connections.summary().accounts, save, start: (clips, targets, options) => startPublishing(job, clips, targets, options, true) });
 }
+async function releaseCompilationParent(job) {
+  const parent=jobs.get(job.compilation?.parentId);
+  if(parent?.compilationChild===job.id){parent.editing=false;delete parent.compilationChild;await save(parent);}
+}
+async function finishCompilation(job) {
+  try {
+    const parent=getJob(job.compilation.parentId);
+    if(parent.compilationChild!==job.id)throw new Error('The source project is no longer reserved for this compilation. Retry when it is ready.');
+    job.status='rendering';await save(job);
+    await buildCompilation({job,parent,parentDir:join(dataDir,parent.id),dir:join(dataDir,job.id),ffmpeg,report:(key,patch,clipId)=>progress(job,key,patch,clipId)});
+    job.status='ready';await save(job);
+  } catch(error) {
+    throwIfCancelled();job.status='failed';job.error=sanitize(error.message);
+    for(const entry of Object.values(job.workflow?.stages||{}))if(entry.state==='running'){entry.state='failed';entry.message='Compilation stopped · see error below';}
+    await save(job);
+  } finally {await releaseCompilationParent(job);}
+}
 async function startPublishing(job, clips, targets, options, automatic = false) {
   if (job.status !== 'ready' || job.publishing || job.editing) throw new Error('Wait until this project is ready.');
   job.publishing = true;
@@ -322,7 +342,7 @@ async function body(req) {
 function getJob(id) { const job = jobs.get(id); if (!job || job.deleting) throw new Error('Project not found.'); return job; }
 async function serveFile(req, res, file) {
   const size = (await stat(file)).size;
-  const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mp4': 'video/mp4', '.srt': 'application/x-subrip' }[extname(file)] || 'application/octet-stream';
+  const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mp4': 'video/mp4', '.srt': 'application/x-subrip', '.mp3':'audio/mpeg' }[extname(file)] || 'application/octet-stream';
   const range = req.headers.range?.match(/^bytes=(\d+)-(\d*)$/);
   const headers = { 'Content-Type': mime, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache' };
   if (range) {
@@ -342,6 +362,7 @@ const server = http.createServer(async (req, res) => {
     const path = new URL(req.url, `http://127.0.0.1:${port}`).pathname;
     if (req.method === 'GET' && path === '/healthz') return json(res, 200, { status: 'ok' });
     const preview=path.match(/^\/api\/audio-preview\/(?:background\/([a-z_]+)|([a-z_]+))$/);
+    if(req.method==='GET'&&preview?.[1]&&LICENSED_BACKGROUNDS.includes(preview[1])){const seed=Number(new URL(req.url,`http://127.0.0.1:${port}`).searchParams.get('seed'))>>>0;const track=musicTrack(preview[1],seed);const audio=await ensureMusic(track.id,dataDir);return await serveFile(req,res,audio.file);}
     if(req.method==='GET' && preview){if(preview[1]?!BACKGROUNDS.includes(preview[1]):!EFFECT_LENGTHS[preview[2]]&&preview[2]!=='fahh')return json(res,404,{error:'Unknown sound.'});const seed=Number(new URL(req.url,`http://127.0.0.1:${port}`).searchParams.get('seed'))>>>0;const demo=preview[1]?backgroundWave(preview[1],seed):effectWave(preview[2]);res.writeHead(200,{'Content-Type':'audio/wav','Content-Length':demo.length});res.end(demo);return;}
     const audioUpload = path.match(/^\/api\/jobs\/([a-f0-9-]{36})\/audio(?:\/(effect))?$/);
     if (req.method !== 'GET' && req.headers['content-type'] !== 'application/json' && !(req.method === 'POST' && audioUpload && req.headers['content-type'] === 'application/octet-stream')) return json(res, 415, { error: 'Expected application/json.' });
@@ -436,6 +457,7 @@ const server = http.createServer(async (req, res) => {
       if(entry.committing)throw new Error('The sound update is being saved. It will finish shortly.');
       job.cancelling = true; entry.controller.abort(cancellationError());
       if (!entry.started) { await cancelledJob(job,entry.kind);tasks.delete(job.id);job.canCancel=false;job.cancelling=false; }
+      if(!entry.started&&job.kind==='compilation')await releaseCompilationParent(job);
       await save(job); return json(res, 202, job);
     }
     const retry = path.match(/^\/api\/jobs\/([a-f0-9-]{36})\/retry$/);
@@ -443,6 +465,13 @@ const server = http.createServer(async (req, res) => {
       const job = getJob(retry[1]);
       if (!['failed','cancelled','paused'].includes(job.status) || job.cancelling) throw new Error('Only stopped projects can be retried.');
       if ([...jobs.values()].filter(x => ['queued', 'importing', 'transcribing', 'analyzing', 'rendering'].includes(x.status)).length >= 5) throw new Error('Queue is full. Wait for a project to finish.');
+      if(job.kind==='compilation'){
+        const parent=getJob(job.compilation.parentId);compilationSelection(parent,{clipIds:job.compilation.clipIds,music:job.compilation.music});
+        parent.editing=true;parent.compilationChild=job.id;await save(parent);job.status='queued';job.clips=[];delete job.error;delete job.cancelledAt;delete job.workflow;await save(job);scheduleProject(job,()=>finishCompilation(job));return json(res,202,job);
+      }
+      if(job.kind==='curated'){
+        const dir=join(dataDir,job.id),cues=JSON.parse(await readFile(join(dir,'cues.json'),'utf8'));await access(join(dir,'source.mp4'));job.status='queued';delete job.error;delete job.cancelledAt;await save(job);scheduleProject(job,async()=>{try{await finishJob(job,dir,cues,connections.config());}catch(error){throwIfCancelled();if(error.code==='AI_QUOTA_PAUSED')await pauseForQuota(job,error);else{job.status='failed';job.error=sanitize(error.message);await save(job);}}});return json(res,202,job);
+      }
       if(job.status==='paused'&&job.resumeStage==='analysis'){
         const dir=join(dataDir,job.id),cues=JSON.parse(await readFile(join(dir,'cues.json'),'utf8'));await access(join(dir,'source.mp4'));
         job.status='queued';delete job.pauseReason;delete job.resumeStage;await save(job);
@@ -457,13 +486,21 @@ const server = http.createServer(async (req, res) => {
       await save(job); scheduleProject(job, () => processJob(job));
       return json(res, 202, job);
     }
+    const compilation=path.match(/^\/api\/jobs\/([a-f0-9-]{36})\/compilations$/);
+    if(req.method==='POST'&&compilation){
+      const parent=getJob(compilation[1]),input=await body(req),selection=compilationSelection(parent,input);
+      if([...jobs.values()].filter(job=>['queued','importing','transcribing','analyzing','rendering'].includes(job.status)).length>=5)throw new Error('Queue is full. Wait for a project to finish.');
+      const job={id:randomUUID(),kind:'compilation',url:parent.url,title:selection.title,createdAt:new Date().toISOString(),status:'queued',duration:selection.duration,count:1,maxSeconds:Math.max(90,Math.ceil(selection.duration)),aspect:parent.aspect,captions:false,provider:parent.provider,model:parent.model,streamerName:streamerNameFor(parent),sourceCreator:parent.sourceCreator,clips:[],autoUpload:{enabled:false},compilation:{parentId:parent.id,clipIds:input.clipIds,music:selection.music},media:mediaSettings({framing:'preserve',background:'none',effects:'none'})};
+      await mkdir(join(dataDir,job.id));jobs.set(job.id,job);await save(job);parent.editing=true;parent.compilationChild=job.id;await save(parent);scheduleProject(job,()=>finishCompilation(job));return json(res,201,job);
+    }
     if (req.method === 'POST' && path === '/api/jobs') {
       const input = await body(req);
       const autoUpload = autoUploadSettings(input.autoUpload, connections.summary().accounts, connectionStatus(connections.config()));
       if ([...jobs.values()].filter(x => ['queued', 'importing', 'transcribing', 'analyzing', 'rendering'].includes(x.status)).length >= 5) throw new Error('Queue is full. Wait for a project to finish.');
       const scanStart = Number(input.scanStart || 0), scanMinutes = Number(input.scanMinutes || 30);
       if (!Number.isFinite(scanStart) || scanStart < 0 || !Number.isFinite(scanMinutes) || scanMinutes < 1 || scanMinutes > 120) throw new Error('Choose a valid scan start and a scan length of 1–120 minutes.');
-      const job = { id: randomUUID(), url: validateSource(input.url), title: 'New project', createdAt: new Date().toISOString(), status: 'queued', scanStart, scanMinutes, count: Math.min(6, Math.max(1, Number(input.count) || 3)), maxSeconds: Math.min(90, Math.max(15, Number(input.maxSeconds) || 45)), aspect: ['9:16', '1:1', '16:9'].includes(input.aspect) ? input.aspect : '9:16', captions: input.captions !== false, provider: input.provider === 'gemini' ? 'gemini' : 'antigravity', model: String(input.model || '').slice(0, 100), clips: [] };
+      const job = { id: randomUUID(), url: validateSource(input.url), title: 'New project', createdAt: new Date().toISOString(), status: 'queued', scanStart, scanMinutes, count: clipCount(input.count), maxSeconds: Math.min(90, Math.max(15, Number(input.maxSeconds) || 45)), aspect: ['9:16', '1:1', '16:9'].includes(input.aspect) ? input.aspect : '9:16', captions: input.captions !== false, provider: input.provider === 'gemini' ? 'gemini' : 'antigravity', model: String(input.model || '').slice(0, 100), clips: [] };
+      job.prompt = editingBrief(input.prompt);
       job.streamerName = cleanStreamerName(input.streamerName);
       job.autoUpload = autoUpload;
       job.media = mediaSettings(input.media);
@@ -520,7 +557,7 @@ const server = http.createServer(async (req, res) => {
       } finally { job.editing = false; await save(job); }
       return json(res, job.metadataError ? 400 : 200, job.metadataError ? { error: job.metadataError } : job);
     }
-    const edit = path.match(/^\/api\/jobs\/([a-f0-9-]{36})\/clips\/(clip-[1-6])$/);
+    const edit = path.match(/^\/api\/jobs\/([a-f0-9-]{36})\/clips\/(clip-(?:[1-9]|10))$/);
     if (req.method === 'PATCH' && edit) {
       const job = getJob(edit[1]), clip = job.clips.find(c => c.id === edit[2]);
       if (!clip || job.status !== 'ready' || job.publishing || job.editing) throw new Error('Wait until this project is ready.');
@@ -572,7 +609,7 @@ const server = http.createServer(async (req, res) => {
       await startPublishing(job, clips, targets, options);
       return json(res, 202, job);
     }
-    if (req.method === 'GET' && /^\/media\/[a-f0-9-]{36}\/clip-[1-6]\.(mp4|srt)$/.test(path)) return await serveFile(req, res, join(dataDir, ...path.split('/').slice(2)));
+    if (req.method === 'GET' && /^\/media\/[a-f0-9-]{36}\/clip-(?:[1-9]|10)\.(mp4|srt)$/.test(path)) return await serveFile(req, res, join(dataDir, ...path.split('/').slice(2)));
     const pages = { '/': 'index.html', '/app.js': 'app.js', '/workflow.js': 'workflow.js', '/workflow.css': 'workflow.css', '/style.css': 'style.css' };
     if (req.method === 'GET' && pages[path]) return await serveFile(req, res, join(root, 'public', pages[path]));
     json(res, 404, { error: 'Not found.' });

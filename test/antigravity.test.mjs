@@ -4,6 +4,7 @@ test('Antigravity supports native JSON and terminal streaming results without co
   assert.deepEqual(agyResult(JSON.stringify({status:'SUCCESS',response:JSON.stringify(plan)})),plan);
   assert.deepEqual(agyResult(JSON.stringify({event:'init'})+'\n'+JSON.stringify({event:'result',result:{status:'SUCCESS',structured_output:plan}})),plan);
   assert.throws(()=>agyResult(JSON.stringify({status:'SUCCESS',response:'',json_schema:{type:'object'}})));
+  assert.throws(()=>agyResult(JSON.stringify({status:'SUCCESS',response:'',finished_reason:'print_timeout',json_schema:{type:'object'}})),/response time limit/);
   assert.throws(()=>agyResult(JSON.stringify({status:'ERROR'})));
   assert.throws(()=>agyResult(JSON.stringify({status:'ERROR',error:{code:'RESOURCE_EXHAUSTED',message:'quota exhausted'}})),error=>error.code==='AI_QUOTA_PAUSED');
   assert.throws(()=>agyResult(JSON.stringify({event:'result',result:{status:'ERROR',error:{code:'RESOURCE_EXHAUSTED',message:'quota exhausted'}}})),error=>error.code==='AI_QUOTA_PAUSED');
