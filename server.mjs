@@ -24,7 +24,7 @@ import { effectWave, backgroundWave, EFFECT_LENGTHS, BACKGROUNDS } from './lib/s
 import { directClipSound } from './lib/sound-direction.mjs';
 import { editingBrief, clipCount } from './lib/editing-brief.mjs';
 import { compilationSelection, buildCompilation } from './lib/compilation.mjs';
-import { MUSIC_TRACKS, LICENSED_BACKGROUNDS, ensureMusic, musicTrack } from './lib/music-library.mjs';
+import { MUSIC_TRACKS, LICENSED_BACKGROUNDS, ensureMusic, musicTrack, usePlannedBackground } from './lib/music-library.mjs';
 import { remixGeneratedSound, recoverSoundReedits } from './lib/remix-sound.mjs';
 import { clipAss } from './lib/captions.mjs';
 import { ManagedPublishing, managedStatus } from './lib/managed-publishing.mjs';
@@ -135,7 +135,7 @@ async function render(job, clip) {
   if(!rawSettings.soundSeed)rawSettings.soundSeed=clip.soundPlan?.soundSeed||soundSeed(`${job.id}:${clip.id}:${clip.start}`);
   const settings=resolveSound(rawSettings,clip);
   if(rawSettings.effects==='auto' && clip.soundPlan){settings.effects=clip.soundPlan.effects;settings.effectAt=clip.soundPlan.effectAt;settings.effectEvents=clip.soundPlan.effectEvents;settings.soundReason=clip.soundPlan.soundReason;}
-  if(rawSettings.background==='auto' && clip.soundPlan){settings.background=clip.soundPlan.background;settings.musicEnergy=clip.soundPlan.musicEnergy;settings.payoffAt=clip.soundPlan.payoffAt;settings.musicVolume=clip.soundPlan.musicVolume;}
+  if(usePlannedBackground(rawSettings,clip.soundPlan)){settings.background=clip.soundPlan.background;settings.musicEnergy=clip.soundPlan.musicEnergy;settings.payoffAt=clip.soundPlan.payoffAt;settings.musicVolume=clip.soundPlan.musicVolume;}
   job.mediaInfo ||= await probeSource(ffmpeg, source);
   await stage(job, 'audio', { state: 'running', percent: 0, message: 'Preparing speech and background audio' }, clip.id);
   await stage(job, 'audio', { state: 'running', percent: null, message: `Mixing audio for ${clip.id}` });

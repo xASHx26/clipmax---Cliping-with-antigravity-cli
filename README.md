@@ -5,7 +5,7 @@
 **Turn a long video into short clips with a story worth finishing.**
 
 [![CI](https://github.com/xASHx26/clipmax---Cliping-with-antigravity-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/xASHx26/clipmax---Cliping-with-antigravity-cli/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.14.0-c6f56b?style=flat-square&labelColor=171c1c)
+![Version](https://img.shields.io/badge/version-0.14.1-c6f56b?style=flat-square&labelColor=171c1c)
 ![Node](https://img.shields.io/badge/Node.js-22%2B-83b958?style=flat-square&labelColor=171c1c)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ed?style=flat-square&labelColor=171c1c)
 ![AI](https://img.shields.io/badge/AI-Antigravity_CLI-c6f56b?style=flat-square&labelColor=171c1c)
@@ -108,7 +108,7 @@ npm.cmd test
 npm.cmd run build:app
 ```
 
-The output is **`release/Clipmax-Studio-0.14.0-Windows.exe`**. Future versions use the version number in package.json. This is an unsigned portable Windows x64 app. Share that EXE with your partner; the `release/` directory is intentionally excluded from Git. Antigravity must still be installed and signed in separately on their PC. Media tools and local models are bundled.
+The output is **`release/Clipmax-Studio-0.14.1-Windows.exe`**. Future versions use the version number in package.json. This is an unsigned portable Windows x64 app. Share that EXE with your partner; the `release/` directory is intentionally excluded from Git. Antigravity must still be installed and signed in separately on their PC. Media tools and local models are bundled.
 
 To update a source checkout later, finish or cancel running projects, close Clipmax, run `git pull`, then repeat `npm.cmd ci`, `npm.cmd run setup`, tests and build. Keep the app's existing application-data folder to retain projects and connections.
 
@@ -221,7 +221,7 @@ This adds an AI pass and uses your existing CLI quota; no separate Gemini API ke
 
 **Create a compilation:** select 2–10 finished clips and click **Create compilation** beside the sharing controls. Arrange their order, name the compilation, and keep their mixes, use original speech/gameplay, or choose a Kevin MacLeod soundtrack. A separate project tracks real encoding progress, supports cancellation/retry, and lets you watch the result before publishing. Automatic uploading is off. Original projects stay independent; a failed compilation needs its source project for a retry. Compilations can be up to 15 minutes, subject to each publishing platform’s limits.
 
-**Reference comedy music:** the Create/Edit background menus and the compilation dialog include **Sneaky Snitch**, **Monkeys Spinning Monkeys**, **Fluffing a Duck**, and a rotation option. These are the composer’s original recordings, downloaded from Incompetech on first use and cached with the project data. The existing synthesized styles remain available. CC BY 4.0 credits are retained in API publishing copy and browser-publishing clipboard text, including after AI copy regeneration. Keep the included music credit when sharing manually. Reference: [Kevin MacLeod music ranking](https://www.youtube.com/shorts/F_yiGM7DhgE); official track/licensing links are recorded in lib/music-library.mjs.
+**Reference comedy music:** the Create/Edit background menus and the compilation dialog include **Sneaky Snitch**, **Monkeys Spinning Monkeys**, **Fluffing a Duck**, plus seven more tracks and a mood-aware rotation option. A batch uses distinct tracks before any repeat; the saved plan is also honored during rendering and sound re-edits. These are the composer’s original recordings, downloaded from Incompetech on first use and cached with the project data. The existing synthesized styles remain available. CC BY 4.0 credits are retained in API publishing copy and browser-publishing clipboard text, including after AI copy regeneration. Keep the included music credit when sharing manually. Reference: [Kevin MacLeod music ranking](https://www.youtube.com/shorts/F_yiGM7DhgE); official track/licensing links are recorded in lib/music-library.mjs.
 
 **Live progress for every project task:** a progress panel opens when you create or retry a project, improve its story/mix, re-edit sound, generate publishing details, or save clip changes. Reopen it with **View progress** on the project. It tracks importing, captions, AI selection, streamer framing, sound review, individual clip mixes/exports and publishing results. Measured work shows real tool percentages and byte/media counts; AI work without a measurable percentage stays indeterminate. Overall completion counts finished/skipped stages rather than predicting time. Failures, cancellations and required account actions stay visible. Closing the panel keeps work running; use **Cancel task** to stop supported operations.
 
