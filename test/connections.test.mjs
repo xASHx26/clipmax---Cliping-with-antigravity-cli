@@ -75,3 +75,13 @@ test('TikTok desktop PKCE is hex SHA256 and refresh replaces rotated refresh tok
   assert.equal(captured.get('grant_type'), 'refresh_token');
   assert.equal(vault.state.accounts[0].refreshToken, 'rotated');
 });
+
+test('dashboard and publishing share one token refresh so rotating refresh tokens cannot race', async () => {
+  let calls = 0, release;
+  const vault = new Connections('.', null, async () => { calls++; await new Promise(resolve => { release = resolve; }); return response({ access_token: 'new', refresh_token: 'rotated', expires_in: 7200 }); });
+  const account = { id: 'creator', platform: 'tiktok', name: 'Creator', credentials: { TIKTOK_ACCESS_TOKEN: 'old' }, refreshToken: 'original', expiresAt: Date.now() - 1, active: true };
+  vault.state.accounts = [account]; vault.state.apps.tiktok = { clientId: 'client', clientSecret: 'secret' };
+  const dashboard = vault.refreshAccount(account), publishing = vault.readyConfig(['tiktok']);
+  assert.equal(calls, 1); release(); await dashboard; const config = await publishing;
+  assert.equal(config.TIKTOK_ACCESS_TOKEN, 'new'); assert.equal(account.refreshToken, 'rotated'); assert.equal(vault.refreshes.size, 0);
+});

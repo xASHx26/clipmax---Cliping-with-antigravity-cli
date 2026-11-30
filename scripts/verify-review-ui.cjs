@@ -32,7 +32,7 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST') { let body = ''; for await (const chunk of req) body += chunk; lastCreate = JSON.parse(body); }
     res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(req.method === 'POST' ? job : [...(compilationJob?[compilationJob]:[]),...(deleted?[]:[job])]));
   }
-  const files = { '/': 'public/index.html', '/app.js': 'public/app.js', '/workflow.js': 'public/workflow.js', '/style.css': 'public/style.css', '/workflow.css': 'public/workflow.css', '/sample.mp4': 'data/verification/clip-1.mp4' };
+  const files = { '/': 'public/index.html', '/app.js': 'public/app.js', '/social.js':'public/social.js', '/social.css':'public/social.css', '/workflow.js': 'public/workflow.js', '/style.css': 'public/style.css', '/workflow.css': 'public/workflow.css', '/sample.mp4': 'data/verification/clip-1.mp4' };
   const file = files[new URL(req.url,'http://127.0.0.1').pathname]; if (!file) { res.writeHead(404); return res.end(); }
   res.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.mp4') ? 'video/mp4' : 'text/html');
   const bytes = readFileSync(join(root, file));

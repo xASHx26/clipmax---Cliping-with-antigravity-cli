@@ -1,5 +1,7 @@
 const $ = id => document.getElementById(id);
 let aiProfileLoading=false;
+let metaDraft;
+window.ClipmaxSocial.init((...args) => api(...args));
 let jobs = [], status = { connections: {}, accounts: { accounts: [], oauthReady: {} } }, filter = 'all', editing, publishing;
 const selections = new Map();
 let uploadWatch;
@@ -120,7 +122,7 @@ function render() {
   if (!visible.length) { renderProjectTree(); element.innerHTML = `<div class="empty-state"><span class="empty-icon">▥</span><h3>${jobs.length ? 'Nothing here just yet.' : 'Every great clip starts somewhere.'}</h3><p>${jobs.length ? 'Choose another filter to see your projects.' : 'Paste your first video link above. We’ll help you find the moments that deserve a bigger audience.'}</p><button class="button secondary small" id="first-project">Create your first clips</button></div>`; return; }
   const steps = ['queued', 'importing', 'transcribing', 'analyzing', 'rendering'];
   const descriptions = { queued: 'Waiting in the local processing queue…', importing: 'Importing your video and source captions…', transcribing: 'Generating AI speech captions on this computer…', analyzing: 'Looking for strong hooks and self-contained moments…', rendering: 'Reframing your clips and preparing the final edits…' };
-  element.innerHTML = visible.map(job => `<article class="project"><div class="project-top"><div><h3 class="project-title">${escape(job.title)}</h3><div class="project-meta">${new Date(job.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} &nbsp;·&nbsp; ${job.provider === 'antigravity' ? 'Antigravity' : 'Gemini API'} &nbsp;·&nbsp; ${job.duration ? `${time(job.duration)} source` : 'Video import'}</div><p class="project-source-url">${escape(job.url)}</p></div><div class="project-controls"><button class="button secondary small" data-task-progress="${job.id}">View progress</button><button class="button secondary small" data-tree="${job.id}">Project tree</button>${job.publishing || job.clips.some(clip=>Object.keys(clip.publications||{}).length) ? `<button class="button secondary small" data-upload-progress="${job.id}">Upload progress</button>` : ''}${job.status === 'ready' && job.kind!=='compilation' && !job.clips.some(c=>Object.keys(c.publications || {}).length) ? `<button class="button secondary small" data-refine="${job.id}" ${job.publishing || job.editing ? 'disabled' : ''}>Improve story & mix</button>` : ''}${job.canCancel && !job.publishing ? `<button class="button secondary small cancel-project" data-cancel="${job.id}" ${job.cancelling ? 'disabled' : ''}>${job.cancelling ? 'Cancelling…' : 'Cancel'}</button>` : ''}<button class="button secondary small delete-project" data-delete="${job.id}" ${working(job) || job.publishing || job.editing || job.cancelling ? 'disabled title="Finish the active task before deleting"' : ''}>Delete</button><span class="status ${job.status === 'failed' ? 'failed' : job.status === 'cancelled' ? 'cancelled' : working(job) ? 'working' : ''}">${job.cancelling ? 'Cancelling…' : job.publishing ? 'Publishing' : job.editing ? 'Saving edit' : job.status === 'ready' ? 'Ready to share' : escape(job.status)}</span></div></div><div data-project-activity="${job.id}">${window.ClipmaxWorkflow.activity(job)}</div><div class="project-body">${window.ClipmaxWorkflow.uploadFailure(job)}${working(job) ? `<p class="working-copy">${job.cancelling ? 'Stopping active processes…' : descriptions[job.status]}</p>` : job.status === 'cancelled' ? `<p class="notice">Processing cancelled. Imported video and completed clips are kept.</p><button class="button secondary small" data-retry="${job.id}">Retry project</button><div class="clips">${job.clips.filter(c=>c.url).map(c=>clipHtml(job,c)).join('')}</div>` : job.status === 'paused' ? `<p class="notice">${escape(job.pauseReason || 'AI quota paused. Your imported video and captions are saved.')}</p><button class="button secondary small" data-retry="${job.id}">Resume AI from saved captions</button>` : job.status === 'failed' ? `<p class="error">${escape(job.error)}</p><button class="button secondary small" data-retry="${job.id}">Retry with AI captions</button>` : `<div class="clips">${job.clips.map(c => clipHtml(job, c)).join('')}</div>`}</div>${job.workflow?.stages?.metadata?.state === 'running' ? '<p class="notice" role="status">Gemini CLI is writing titles, descriptions and tags…</p>' : ''}${job.metadataError ? `<p class="error">${escape(job.metadataError)}</p>` : ''}${job.notice ? `<p class="notice">${escape(job.notice)}</p>` : ''}${job.soundReedit?.error ? `<p class="error" role="alert">${escape(job.soundReedit.error)}</p>` : job.soundReedit?.state === 'done' ? '<p class="notice">Sound re-edited for selected clips. Video and captions are unchanged; existing online posts keep their previous audio.</p>' : ''}${job.soundNotice ? `<p class="notice">${escape(job.soundNotice)}</p>` : ''}${job.framingNotice ? `<p class="notice">${escape(job.framingNotice)}</p>` : ''}${job.autoUpload?.enabled ? `<p class="auto-upload-status">${escape(autoUploadLabel(job.autoUpload))}</p>` : ''}${job.status === 'ready' ? `<div class="project-bottom">${job.clips.some(c=>Object.values(c.publications||{}).some(r=>r.provider==='upload-post'&&r.status==='processing'))?`<button class="button secondary small" data-check-posts="${job.id}">↻ Check upload status</button>`:''}<p>${job.clips.length} clips · Download or publish your selected edits.</p><div class="project-share-actions">${job.clips.filter(clip=>clip.url).length>=2?`<button class="button secondary small" data-compile="${job.id}" ${job.publishing||job.editing?'disabled':''}>Create compilation</button>`:''}<button class="button secondary small" data-remix-sound="${job.id}" ${job.publishing || job.editing || job.soundReedit?.recoveryNeeded || job.clips.some(clip=>clip.end-clip.start>90) ? 'disabled title="Use Edit clip for sound changes to compilations longer than 90 seconds"' : ''}>♫ &nbsp; Re-edit sound</button><button class="button primary small" data-publish="${job.id}" ${job.publishing || job.editing ? 'disabled' : ''}>◎ &nbsp; Publish selected</button></div></div>` : ''}</article>`).join('');
+  element.innerHTML = visible.map(job => `<article class="project"><div class="project-top"><div><h3 class="project-title">${escape(job.title)}</h3><div class="project-meta">${new Date(job.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} &nbsp;·&nbsp; ${job.provider === 'antigravity' ? 'Antigravity' : 'Gemini API'} &nbsp;·&nbsp; ${job.duration ? `${time(job.duration)} source` : 'Video import'}</div><p class="project-source-url">${escape(job.url)}</p></div><div class="project-controls"><button class="button secondary small" data-task-progress="${job.id}">View progress</button><button class="button secondary small" data-tree="${job.id}">Project tree</button>${job.publishing || job.clips.some(clip=>Object.keys(clip.publications||{}).length) ? `<button class="button secondary small" data-upload-progress="${job.id}">Upload progress</button>` : ''}${job.status === 'ready' && job.kind!=='compilation' && !job.clips.some(c=>Object.keys(c.publications || {}).length) ? `<button class="button secondary small" data-refine="${job.id}" ${job.publishing || job.editing ? 'disabled' : ''}>Improve story & mix</button>` : ''}${job.canCancel && !job.publishing ? `<button class="button secondary small cancel-project" data-cancel="${job.id}" ${job.cancelling ? 'disabled' : ''}>${job.cancelling ? 'Cancelling…' : 'Cancel'}</button>` : ''}<button class="button secondary small delete-project" data-delete="${job.id}" ${working(job) || job.publishing || job.editing || job.cancelling ? 'disabled title="Finish the active task before deleting"' : ''}>Delete</button><span class="status ${job.status === 'failed' ? 'failed' : job.status === 'cancelled' ? 'cancelled' : working(job) ? 'working' : ''}">${job.cancelling ? 'Cancelling…' : job.publishing ? 'Publishing' : job.editing ? 'Saving edit' : job.status === 'ready' ? 'Ready to share' : escape(job.status)}</span></div></div><div data-project-activity="${job.id}">${window.ClipmaxWorkflow.activity(job)}</div><div class="project-body">${window.ClipmaxWorkflow.uploadFailure(job)}${working(job) ? `<p class="working-copy">${job.cancelling ? 'Stopping active processes…' : descriptions[job.status]}</p>` : job.status === 'cancelled' ? `<p class="notice">Processing cancelled. Imported video and completed clips are kept.</p><button class="button secondary small" data-retry="${job.id}">Retry project</button><div class="clips">${job.clips.filter(c=>c.url).map(c=>clipHtml(job,c)).join('')}</div>` : job.status === 'paused' ? `<p class="notice">${escape(job.pauseReason || 'AI quota paused. Your imported video and captions are saved.')}</p><button class="button secondary small" data-retry="${job.id}">Resume AI from saved captions</button>` : job.status === 'failed' ? `<p class="error">${escape(job.error)}</p><button class="button secondary small" data-retry="${job.id}">Retry with AI captions</button>` : `<div class="clips">${job.clips.map(c => clipHtml(job, c)).join('')}</div>`}</div>${job.workflow?.stages?.metadata?.state === 'running' ? '<p class="notice" role="status">Gemini CLI is writing titles, descriptions and tags…</p>' : ''}${job.metadataError ? `<p class="error">${escape(job.metadataError)}</p>` : ''}${job.notice ? `<p class="notice">${escape(job.notice)}</p>` : ''}${job.soundReedit?.error ? `<p class="error" role="alert">${escape(job.soundReedit.error)}</p>` : job.soundReedit?.state === 'done' ? '<p class="notice">Sound re-edited for selected clips. Video and captions are unchanged; existing online posts keep their previous audio.</p>' : ''}${job.soundNotice ? `<p class="notice">${escape(job.soundNotice)}</p>` : ''}${job.framingNotice ? `<p class="notice">${escape(job.framingNotice)}</p>` : ''}${job.autoUpload?.enabled ? `<p class="auto-upload-status">${escape(autoUploadLabel(job.autoUpload))}</p>` : ''}${job.status === 'ready' ? `<div class="project-bottom">${job.clips.some(c=>Object.entries(c.publications||{}).some(([platform,r])=>r.status==='processing'&&(r.provider==='upload-post'||platform==='facebook')))?`<button class="button secondary small" data-check-posts="${job.id}">↻ Check upload status</button>`:''}<p>${job.clips.length} clips · Download or publish your selected edits.</p><div class="project-share-actions">${job.clips.filter(clip=>clip.url).length>=2?`<button class="button secondary small" data-compile="${job.id}" ${job.publishing||job.editing?'disabled':''}>Create compilation</button>`:''}<button class="button secondary small" data-remix-sound="${job.id}" ${job.publishing || job.editing || job.soundReedit?.recoveryNeeded || job.clips.some(clip=>clip.end-clip.start>90) ? 'disabled title="Use Edit clip for sound changes to compilations longer than 90 seconds"' : ''}>♫ &nbsp; Re-edit sound</button><button class="button primary small" data-publish="${job.id}" ${job.publishing || job.editing ? 'disabled' : ''}>◎ &nbsp; Publish selected</button></div></div>` : ''}</article>`).join('');
   renderProjectTree();
 }
 let treeProjectId = null, treeScale = 'large', deletingProject;
@@ -183,7 +185,7 @@ async function loadStatus() {
   const count = status.accounts?.accounts?.length || Object.values(status.connections).filter(Boolean).length;
   $('connection-count').textContent = count;
   const accounts = status.accounts?.accounts || [];
-  $('connection-list').innerHTML = accounts.length ? accounts.map(a => `<div class="connection account-row"><div><strong>${escape(a.name)}</strong><small>${labels[a.platform]} · ${a.mode === 'browser' ? 'Manual browser · ' : a.mode==='managed'?'Automatic · Upload-Post · ':'Direct API · '}${a.expired ? 'Refresh needed' : a.active ? 'Active account' : 'Saved account'}</small></div><div>${a.needsReconnect?'<span>Reconnect needed</span>':!a.active ? `<button class="button secondary small" data-activate="${a.id}">Use account</button>` : '<span class="account-active">Active</span>'}<button class="icon-button" data-remove="${a.id}" aria-label="Remove ${escape(a.name)} connection">×</button></div></div>`).join('') : '<div class="connections-empty"><span>◎</span><h3>Bring your channels together.</h3><p>Add an account to publish clips from this workspace.</p></div>';
+  $('connection-list').innerHTML = window.ClipmaxSocial.accountCards(accounts);
   $('vault-status').textContent = status.accounts?.persistent ? 'Connection keys are saved in your encrypted local vault. Managed social authorizations are held by Upload-Post.' : 'Connections last for this session. Use the desktop app or a persistent container vault to save keys securely.';
   renderPublisher();
   renderAutoTargets();
@@ -201,26 +203,52 @@ $('create-form').addEventListener('submit', async e => {
 });
 $('provider').addEventListener('change', () => { $('model').value = $('provider').value === 'antigravity' ? 'gemini-3.8-flash-high' : 'gemini-3.8-flash'; });
 $('setup-button').addEventListener('click', async () => { try { await loadStatus(); $('setup-dialog').showModal(); } catch (e) { notify(e.message); } });
-async function showConnections() { try { await loadStatus(); if (!$('connections-dialog').open) $('connections-dialog').showModal(); } catch (e) { notify(e.message); } }
+async function showConnections() { await showPage('connections'); }
 $('connections-nav').addEventListener('click', showConnections);
 window.clipmaxDesktop?.onConnections(showConnections);
 function connectionFields() {
-  const p = $('connection-platform').value, oauth = ['youtube', 'tiktok'].includes(p), browser = $('connection-method').value === 'browser', managed=$('connection-method').value==='managed';
+  const p = $('connection-platform').value, meta = ['facebook','instagram'].includes(p), oauth = directPlatforms.includes(p), discover = $('connection-method').value === 'discover', browser = $('connection-method').value === 'browser', managed=$('connection-method').value==='managed';
   $('connection-methods').hidden = false;
+  $('connection-method').querySelector('[value=discover]').disabled = !meta;
+  $('meta-discover-fields').hidden = !discover;
+  $('meta-picker').hidden = true;
+  $('meta-config-field').hidden = !meta;
+  $('meta-insights-field').hidden = !meta;
+  $('tiktok-insights-field').hidden = p!=='tiktok';
   $('connection-method').querySelector('[value=oauth]').disabled = !oauth;
   $('connection-method').querySelector('[value=browser]').disabled=!directPlatforms.includes(p);
   $('connection-method').querySelector('[value=token]').disabled=!directPlatforms.includes(p);
-  if ((!oauth && $('connection-method').value === 'oauth')||(!directPlatforms.includes(p)&&['browser','token'].includes($('connection-method').value))) {$('connection-method').value='managed';return connectionFields();}
+  if ((!oauth && $('connection-method').value === 'oauth')||(!directPlatforms.includes(p)&&['browser','token','discover'].includes($('connection-method').value))||(!meta&&discover)) {$('connection-method').value='managed';return connectionFields();}
   const signIn = oauth && $('connection-method').value === 'oauth';
-  $('browser-fields').hidden = !browser; $('oauth-fields').hidden = !signIn; $('token-fields').hidden = signIn || browser || managed; $('managed-fields').hidden=!managed;
+  $('browser-fields').hidden = !browser; $('oauth-fields').hidden = !signIn; $('token-fields').hidden = signIn || browser || managed || discover; $('managed-fields').hidden=!managed;
   $('google-client-file-field').hidden=p!=='youtube'; $('instagram-login-field').hidden=p!=='instagram';const metaUpload=p==='instagram'&&$('instagram-login').value==='facebook';$('page-id-field').hidden=p!=='facebook'&&!metaUpload;$('connection-id-label').textContent=metaUpload?'Instagram professional account ID':'Facebook Page ID';$('media-url-field').hidden=p!=='instagram'||metaUpload;
-  $('oauth-help').textContent = p === 'youtube' ? 'Sign in on Google’s official website and choose your YouTube channel. A registered Google Desktop OAuth client is required once; Clipmax cannot create platform credentials for you.' : 'Sign in on TikTok’s official website. Your registered desktop app needs Login Kit and approved video.publish access. Unaudited clients publish privately.';
-  $('oauth-redirect').textContent = p === 'tiktok' ? 'Register http://127.0.0.1:*/oauth/callback/tiktok in your TikTok desktop Login Kit redirect URLs.' : 'Use a Google OAuth client with application type Desktop app. The local callback is handled automatically.';
+  $('oauth-help').textContent = meta ? 'Sign in on Facebook, choose the Pages you manage, then select a Page and its linked Instagram account here. Save your own Meta app details once; existing browser login alone does not grant publishing access.' : p === 'youtube' ? 'Sign in on Google’s official website and choose your YouTube channel. A registered Google Desktop OAuth client is required once; Clipmax cannot create platform credentials for you.' : 'Sign in on TikTok’s official website. Your registered desktop app needs Login Kit and approved video.publish access. Unaudited clients publish privately.';
+  $('oauth-redirect').textContent = meta ? 'Meta redirect: ' + (window.clipmaxDesktop?.openMetaAuth ? 'https://www.facebook.com/connect/login_success.html' : location.origin + '/oauth/callback/meta') : p === 'tiktok' ? 'Register http://127.0.0.1:*/oauth/callback/tiktok in your TikTok desktop Login Kit redirect URLs.' : 'Use a Google OAuth client with application type Desktop app. The local callback is handled automatically.';
   $('token-help').textContent = p === 'facebook' ? 'Use a Facebook Page access token with Page publishing permission. Personal profiles are not supported.' : p === 'instagram' ? 'For direct file uploads, use a Meta Page token with Instagram publishing permissions and the linked professional account ID. Instagram Login instead requires publicly hosted exports.' : p === 'youtube' ? 'Use a token with youtube.upload and youtube.readonly permissions so Clipmax can verify the channel.' : 'Use a token with approved video.publish permission. Clipmax checks the authorized creator before saving.';
-  $('oauth-app-details').open = !status.accounts?.oauthReady?.[p];
-  $('connect-submit').textContent = managed?'Open account sign-in':browser ? ($('browser-signin-confirmed').checked ? 'Save browser connection' : 'Continue to sign in') : signIn ? 'Continue to sign in' : 'Verify & add connection';
+  $('oauth-app-details').open = !status.accounts?.oauthReady?.[meta?'meta':p];
+  $('client-id-label').firstChild.textContent = meta ? 'Meta app ID' : 'Client ID';
+  $('oauth-platform-notes').textContent = meta ? 'Use a Meta app with Facebook Login for Business. Your Instagram account must be Business or Creator and linked to the selected Facebook Page. In development mode, add the signing-in account to your app roles. External partners need the appropriate app access/review. If you use a Business configuration ID, enable the publishing and optional insights permissions in that configuration.' : 'YouTube needs a Google Desktop OAuth client and YouTube Data API enabled. TikTok needs a registered desktop app with approved video.publish; unaudited clients may publish privately.';
+  $('connect-submit').textContent = discover?'Find my Pages':managed?'Open account sign-in':browser ? ($('browser-signin-confirmed').checked ? 'Save browser connection' : 'Continue to sign in') : signIn ? 'Continue to sign in' : 'Verify & add connection';
   $('connection-error').hidden = true; $('connection-progress').textContent = '';
 }
+
+function resetMetaPicker(){metaDraft=null;$('meta-picker').hidden=true;$('connection-platform').disabled=false;$('connection-method').disabled=false;}
+function updateMetaPage(){
+ const page=metaDraft?.pages.find(p=>p.id===$('meta-page-select').value);if(!page)return;
+ $('meta-connect-facebook').disabled=!page.canPublish;$('meta-connect-facebook').checked=page.canPublish;
+ $('meta-connect-instagram').disabled=!page.instagram;$('meta-connect-instagram').checked=Boolean(page.instagram);
+ $('meta-ig-name').textContent=page.instagram?'@'+page.instagram.username:'';
+ $('meta-page-note').textContent=(page.canPublish?'Facebook publishing access verified.':'Facebook publishing access missing; sign in again with publishing permissions.')+' '+(page.instagram?'Linked Instagram: @'+page.instagram.username:page.instagramError||'No linked professional Instagram account. Link one in Facebook Page settings, then sign in again.');
+}
+function showMetaPicker(draft){
+ metaDraft=draft;for(const id of ['oauth-fields','token-fields','browser-fields','managed-fields','meta-discover-fields'])$(id).hidden=true;
+ $('meta-picker').hidden=false;$('connection-platform').disabled=true;$('connection-method').disabled=true;
+ $('meta-page-select').innerHTML=draft.pages.map(page=>'<option value="'+escape(page.id)+'">'+escape(page.name)+' · '+escape(page.id)+'</option>').join('');
+ updateMetaPage();$('connect-submit').textContent='Save selected connections';$('connection-progress').textContent='Choose the destination to finish connecting. Nothing has been posted.';
+}
+$('meta-page-select').addEventListener('change',updateMetaPage);
+$('connect-meta-page').addEventListener('click',async()=>{await showAddConnection();$('connection-platform').value='facebook';$('connection-method').value='oauth';connectionFields();});
+
 function renderPublisher(){
   const p=status.publisher||{},selected=$('publisher-profile').value;
   $('publisher-state').textContent=p.configured?`Provider key verified${p.plan?' · '+p.plan+' plan':''}. Select your publishing profile.`:'Add your provider API key once, then connect your channels in the browser.';
@@ -249,10 +277,10 @@ $('publisher-dashboard').addEventListener('click',()=>publisherAction(()=>openPu
 $('publisher-key-page').addEventListener('click',()=>publisherAction(()=>openPublisherPage('https://app.upload-post.com/api-keys')));
 $('publisher-pricing').addEventListener('click',()=>publisherAction(()=>openPublisherPage('https://www.upload-post.com/pricing/')));
 async function showAddConnection() {
-  try { await loadStatus(); $('connection-form').reset(); renderPublisher(); connectionFields(); $('add-connection-dialog').showModal(); } catch (e) { notify(e.message); }
+  try { await loadStatus(); $('connection-form').reset(); resetMetaPicker(); renderPublisher(); connectionFields(); $('add-connection-dialog').showModal(); } catch (e) { notify(e.message); }
 }
 for (const id of ['add-connection-button', 'new-connection']) $(id).addEventListener('click', showAddConnection);
-$('connection-platform').addEventListener('change', () => { const platform=$('connection-platform').value;$('connection-method').value=['youtube','tiktok'].includes(platform)?'oauth':directPlatforms.includes(platform)?'token':'managed';connectionFields(); });
+$('connection-platform').addEventListener('change', () => { const platform=$('connection-platform').value;resetMetaPicker();$('oauth-client-id').value='';$('oauth-client-secret').value='';$('meta-config-id').value='';$('connection-method').value=directPlatforms.includes(platform)?'oauth':'managed';connectionFields(); });
 $('connection-method').addEventListener('change', connectionFields);$('instagram-login').addEventListener('change',connectionFields);
 $('google-client-file').addEventListener('change',()=>publisherAction(async()=>{const file=$('google-client-file').files[0];if(!file)return;if(file.size>65536)throw new Error('Choose the small Google OAuth client JSON file.');const data=JSON.parse(await file.text());if(!data.installed?.client_id)throw new Error('Choose a Google Desktop OAuth client JSON file.');$('oauth-client-id').value=data.installed.client_id;$('oauth-client-secret').value=data.installed.client_secret||'';$('connection-progress').textContent='Desktop OAuth client loaded locally. Continue to Google sign-in.';}));
 $('connection-list').addEventListener('click', async e => {
@@ -264,7 +292,13 @@ $('connection-form').addEventListener('submit', async e => {
   e.preventDefault(); const button = $('connect-submit'); button.disabled = true; $('connection-error').hidden = true;
   const platform = $('connection-platform').value;
   try {
-    if($('connection-method').value==='managed'){
+    if(metaDraft){
+      await api('/api/connections/meta/select','POST',{attemptId:metaDraft.attemptId,pageId:$('meta-page-select').value,facebook:$('meta-connect-facebook').checked,instagram:$('meta-connect-instagram').checked});
+      resetMetaPicker();
+    }else if($('connection-method').value==='discover'){
+      $('connection-progress').textContent='Finding authorized Pages and linked Instagram accounts…';
+      const draft=await api('/api/connections/meta/discover','POST',{accessToken:$('meta-user-token').value.trim()});$('meta-user-token').value='';showMetaPicker(draft);return;
+    }else if($('connection-method').value==='managed'){
       if($('publisher-key').value.trim())await savePublisherKey();
       if(!status.publisher?.configured)throw new Error('Verify your Upload-Post API key first.');
       const profile=$('publisher-profile').value;if(!profile)throw new Error('Choose or create a publishing profile first.');
@@ -274,16 +308,18 @@ $('connection-form').addEventListener('submit', async e => {
       if (!window.clipmaxDesktop) throw new Error('Open the desktop app to use browser publishing.');
       if (!$('browser-signin-confirmed').checked) { await window.clipmaxDesktop.browserSignIn(platform); $('connection-progress').textContent = 'Sign in in your browser, then check the confirmation above and save this connection.'; return; }
       await api('/api/connections/browser', 'POST', { platform, confirmed: true, name: $('browser-account-name').value.trim() || `${labels[platform]} in browser` });
-    } else if ($('connection-method').value === 'oauth' && ['youtube', 'tiktok'].includes(platform)) {
-      const attempt = await api('/api/oauth/start', 'POST', { platform, clientId: $('oauth-client-id').value.trim(), clientSecret: $('oauth-client-secret').value.trim() });
+    } else if ($('connection-method').value === 'oauth' && directPlatforms.includes(platform)) {
+      const attempt = await api('/api/oauth/start', 'POST', { platform, clientId: $('oauth-client-id').value.trim(), clientSecret: $('oauth-client-secret').value.trim(), configId:$('meta-config-id').value.trim(), insights:platform==='tiktok'?$('tiktok-insights').checked:$('meta-insights').checked, desktop:Boolean(window.clipmaxDesktop?.openMetaAuth) });
       $('oauth-client-secret').value = '';
-      if (window.clipmaxDesktop) await window.clipmaxDesktop.openAuth(attempt.url); else window.open(attempt.url, '_blank', 'noopener');
+      if(attempt.desktop)await window.clipmaxDesktop.openMetaAuth(attempt.url);
+      else if (window.clipmaxDesktop) await window.clipmaxDesktop.openAuth(attempt.url); else window.open(attempt.url, '_blank', 'noopener');
       $('connection-progress').textContent = 'Finish sign-in in your browser. This window will update when the account is connected.';
       let connected = false;
       for (let i = 0; i < 300 && $('add-connection-dialog').open; i++) {
         await new Promise(r => setTimeout(r, 1800));
         const result = await api(`/api/oauth/${attempt.attemptId}`);
         if (result.status === 'failed') throw new Error(result.error);
+        if (result.status === 'selecting') { showMetaPicker(await api('/api/connections/meta/'+attempt.attemptId+'/pages'));return; }
         if (result.status === 'connected') { connected = true; break; }
       }
       if (!connected) { if ($('add-connection-dialog').open) throw new Error('Sign-in timed out. Try again.'); return; }
@@ -291,7 +327,7 @@ $('connection-form').addEventListener('submit', async e => {
       $('connection-progress').textContent = 'Checking the authorized account with the platform…';
       await api('/api/connections', 'POST', { platform, accessToken: $('connection-token').value.trim(), accountId: $('connection-account-id').value.trim(), publicMediaUrl: $('connection-media-url').value.trim(), instagramLogin:$('instagram-login').value });
     }
-    $('connection-form').reset(); $('add-connection-dialog').close(); await showConnections(); notify('Connection saved. Browser connections finish posting in your browser; API accounts publish from the app.');
+    $('connection-form').reset(); $('add-connection-dialog').close(); await showConnections(); notify('Connection saved. Choose Auto-upload after export in Clip studio to publish future clips automatically.');
   } catch (error) { $('connection-error').textContent = error.message; $('connection-error').hidden = false; $('connection-progress').textContent = ''; }
   finally { button.disabled = false; }
 });
@@ -303,15 +339,20 @@ $('remove-gemini').addEventListener('click', async () => { try { await api('/api
 $('studio-nav').addEventListener('click', () => showPage('studio'));
 $('plugins-nav').addEventListener('click', () => showPage('plugins'));
 $('tree-nav').addEventListener('click', () => showPage('tree'));
+$('dashboard-nav').addEventListener('click', () => showPage('dashboard'));
 $('profile-button').addEventListener('click',()=>showPage('profile'));
-window.addEventListener('hashchange', () => showPage(['#plugins','#tree','#profile'].includes(location.hash) ? location.hash.slice(1) : 'studio'));
+window.addEventListener('hashchange', () => showPage(['#plugins','#tree','#profile','#connections','#dashboard'].includes(location.hash) ? location.hash.slice(1) : 'studio'));
 async function showPage(page) {
   const plugins = page === 'plugins';
+  $('connections-page').hidden = page !== 'connections';
+  $('dashboard-page').hidden = page !== 'dashboard';
   $('profile-page').hidden = page !== 'profile';
   $('studio-page').hidden = page !== 'studio'; $('plugins-page').hidden = !plugins; $('tree-page').hidden = page !== 'tree';
-  for (const [id, active] of [['studio-nav', page === 'studio'], ['plugins-nav', plugins], ['tree-nav', page === 'tree']]) { $(id).classList.toggle('active', active); if (active) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current'); }
-  $('breadcrumb-title').textContent = plugins ? 'Plugins' : page === 'tree' ? 'Project tree' : page === 'profile' ? 'AI profile' : 'Clip studio';
+  for (const [id, active] of [['studio-nav', page === 'studio'], ['plugins-nav', plugins], ['tree-nav', page === 'tree'], ['connections-nav',page==='connections'], ['dashboard-nav',page==='dashboard']]) { $(id).classList.toggle('active', active); if (active) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current'); }
+  $('breadcrumb-title').textContent = page === 'connections' ? 'Connections' : page === 'dashboard' ? 'Dashboard' : plugins ? 'Plugins' : page === 'tree' ? 'Project tree' : page === 'profile' ? 'AI profile' : 'Clip studio';
   history.replaceState(null, '', '#' + page);
+  if (page === 'connections') { try { await loadStatus(); } catch(error) { notify(error.message); } }
+  if (page === 'dashboard') window.ClipmaxSocial.loadDashboard(true);
   if (page === 'tree') renderProjectTree();
   if (page === 'profile') loadAiProfile().catch(error=>{ $('ai-profile-status').textContent=error.message; });
   window.scrollTo({ top: 0 });
@@ -479,7 +520,7 @@ function mcpToolFields() {
   }).join('');
 }
 $('mcp-button').addEventListener('click', () => showPage('plugins'));
-if (['#plugins','#tree','#profile'].includes(location.hash)) showPage(location.hash.slice(1));
+if (['#plugins','#tree','#profile','#connections','#dashboard'].includes(location.hash)) showPage(location.hash.slice(1));
 $('mcp-service').addEventListener('change', () => loadMcpTools().catch(e => $('mcp-progress').textContent = e.message));
 $('mcp-tool').addEventListener('change', mcpToolFields);
 $('mcp-services').addEventListener('click', async e => {

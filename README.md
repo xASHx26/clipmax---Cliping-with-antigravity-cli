@@ -5,12 +5,12 @@
 **Turn a long video into short clips with a story worth finishing.**
 
 [![CI](https://github.com/xASHx26/clipmax---Cliping-with-antigravity-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/xASHx26/clipmax---Cliping-with-antigravity-cli/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.14.1-c6f56b?style=flat-square&labelColor=171c1c)
+![Version](https://img.shields.io/badge/version-0.15.0-c6f56b?style=flat-square&labelColor=171c1c)
 ![Node](https://img.shields.io/badge/Node.js-22%2B-83b958?style=flat-square&labelColor=171c1c)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ed?style=flat-square&labelColor=171c1c)
 ![AI](https://img.shields.io/badge/AI-Antigravity_CLI-c6f56b?style=flat-square&labelColor=171c1c)
 
-[Partner setup · Windows](#partner-setup-windows) · [Connect YouTube](#connect-your-youtube-channel) · [Build an EXE](#build-a-windows-app) · [Run with Docker](#run-with-docker) · [Plugins](#plugins-live-inside-clipmax) · [Publishing](#preview-then-publish)
+[Partner setup · Windows](#partner-setup-windows) · [Connect YouTube](#connect-your-youtube-channel) · [Facebook + Instagram](#connect-a-facebook-page-and-instagram-account) · [Social dashboard](#social-dashboard) · [Build an EXE](#build-a-windows-app) · [Run with Docker](#run-with-docker) · [Plugins](#plugins-live-inside-clipmax) · [Publishing](#preview-then-publish)
 
 </div>
 
@@ -32,6 +32,8 @@ Paste a video link. Find the weird reaction, unexpected reveal, emotional story,
 | **Review and refine** | Play previews, trim, edit captions and titles, adjust mood, and recheck framing. Delete a project and all of its local media after two confirmations. |
 | **App-side MCP** | Connect optional editing and research services in the Plugins tab and run tools with reviewed inputs. |
 | **Multi-platform publishing** | Assisted browser posting in the desktop app, or direct API uploads with supported account permissions. |
+| **Facebook + Instagram** | Sign in with Facebook, discover your Pages and linked professional Instagram accounts, select the destinations, and upload local clips directly. Saved identities stay visible in Connections. |
+| **Social dashboard** | Combined and individual account views for available views/plays, likes, comments, shares and audience counts. Shows scope, missing permissions and stale statistics explicitly. |
 
 ```mermaid
 flowchart TD
@@ -257,16 +259,44 @@ Open **+ Add connection**. Direct platform connections are the default and have 
 
 - **YouTube:** enable YouTube Data API, create a Desktop OAuth client, and import its downloaded JSON in Clipmax or enter the client ID once. Continue to Google sign-in and select the channel. Refresh tokens are saved in the local encrypted vault.
 - **TikTok:** use a registered Desktop app with Login Kit and approved video.publish access. Continue to TikTok sign-in. Unaudited clients can be restricted to private uploads.
-- **Instagram:** choose Facebook Login for Business for direct local-file uploads; provide the authorized Meta Page token and linked professional Instagram account ID. This mode does not need a public media host. The alternative Instagram Login mode retains its public HTTPS media requirement.
-- **Facebook:** connect a Page access token and its Page ID. Personal-profile publishing is not supported.
+- **Facebook + Instagram:** open **Connections → Connect Facebook & Instagram**, sign in with your Meta app, and choose the actual Page and linked Instagram account. See the setup steps below. No numeric Page/account IDs or public video hosting are needed with Page discovery.
+- **Existing Meta tokens:** choose **Discover Pages with a Meta User token** to use the same Page picker without app details inside Clipmax. Advanced **Direct API access token** still supports a Page token + Page ID or a linked Instagram professional account ID. The alternative Instagram Login mode retains its public HTTPS media requirement.
 
 For additional networks, **Optional: Upload-Post managed sign-in** supports YouTube, TikTok, Instagram, Facebook, LinkedIn, X, Threads, and Bluesky. Add your provider API key, choose or create a profile, open account sign-in, then refresh connected accounts in Clipmax. The key is encrypted locally; social authorization and published video transfers are handled by Upload-Post. Its [current free plan](https://www.upload-post.com/pricing/) has limited uploads and excludes TikTok. Provider fees and platform requirements apply. Clipmax does not purchase a plan for you.
 
 Enable **Auto-upload after export** on a new project, select named verified accounts, choose visibility, and approve automatic publishing. Original projects remain review-first. Account identity is checked before managed transfers; switched/disconnected accounts stop automatic posting. TikTok privacy settings are never silently changed to public. A stable request key helps the managed service avoid duplicate uploads. Queued uploads remain Processing; use **Check upload status** to fetch the provider result.
 
-No live social account has been authorized or posted to during development. OAuth/token refresh, managed account changes, multipart upload, status handling, privacy and direct Instagram transfers are verified with mocked services; authorize your own accounts to verify production permissions.
+YouTube has been used with the owner's authorized channel. The Facebook/Instagram connection, posting and statistics paths are tested with mocked platform responses and hidden app UI checks. Live Meta sign-in and posting still need validation with your own registered app and Page permissions; the app never labels an unverified account connected.
 
 References: [Google OAuth for installed apps](https://developers.google.com/identity/protocols/oauth2/native-app), [TikTok Direct Post](https://developers.tiktok.com/doc/content-posting-api-get-started/), [Meta content publishing](https://developers.facebook.com/documentation/instagram-platform/content-publishing), [Upload-Post profiles](https://docs.upload-post.com/api/user-profiles/), [Upload-Post video API](https://docs.upload-post.com/api/upload-video/).
+
+### Connect a Facebook Page and Instagram account
+
+1. Use a **Facebook Page** that your Facebook account can create content on. For Instagram, switch to a **Business or Creator account** and link it to that Page in Meta's settings. Personal Facebook profiles and personal Instagram accounts cannot use this publishing route.
+2. Create your own app in the [Meta app dashboard](https://developers.facebook.com/apps/) and configure **Facebook Login for Business**. In development mode, add yourself/your partner to the app's roles and authorized assets. For people outside those roles, Meta's required advanced access, app review and any business verification apply.
+3. In Clipmax, open **Connections → Connect Facebook & Instagram → One-time platform app setup**. Enter the **Meta app ID** and **app secret** from your own app. These stay in the encrypted local vault, are never bundled into the distributable app, and do not require a Clipmax publishing subscription. If your Business Login configuration uses a **configuration ID**, enter it too.
+4. Configure the redirect shown by Clipmax. The Windows desktop sign-in uses Meta's documented desktop redirect **`https://www.facebook.com/connect/login_success.html`**, captured by an isolated, sandboxed sign-in window. Source/web mode uses **`http://127.0.0.1:PORT/oauth/callback/meta`**; register that exact address for your development environment and meet Meta's redirect requirements. Docker/source mode uses browser sign-in rather than the desktop callback.
+5. Enable/request **`pages_show_list`**, **`pages_read_engagement`**, **`pages_manage_posts`**, **`instagram_basic`** and **`instagram_content_publish`**. If using a Business configuration ID, include the required permissions in that configuration. Optional dashboard insights additionally use **`read_insights`**, **`pages_manage_engagement`**, and **`instagram_manage_insights`**; Page insights also need the **ANALYZE** task. Uncheck the optional insights request if your app is not approved for it; publishing does not require those extra insight permissions.
+6. Click **Continue to sign in**, finish Facebook authorization and grant access to the Pages you want. Return to Clipmax, choose the named **Page**, select **Facebook**, **linked Instagram**, or both, then **Save selected connections**. The app re-verifies the IDs before saving. A missing Instagram account usually means it is personal, is not linked to that Page, or its permissions were not granted.
+7. Check the names/Instagram handle and active destination in **Connections**. Watch an exported clip, then use **Publish selected** to post it. For future projects, enable **Auto-upload after export** in Clip studio, select the named Facebook/Instagram accounts, and check the authorization box. Connecting alone does not turn on automatic posting or upload older clips.
+
+If you already have an authorized Meta **User token**, choose **Discover Pages with a Meta User token**, paste it, and start at the Page picker. A Page token belongs in the advanced direct-token method. Page/Instagram tokens are saved encrypted and survive restarts; revocation, changed permissions, and expiry still require reauthorization. OAuth exchanges for a long-lived User token before discovery. Instagram insights retain a separate encrypted User token only when that permission was granted. Exact expiry may be unknown for manually supplied tokens.
+
+Facebook uploads use local-file Reel transfer with real byte progress, verify transfer/finish acknowledgments, and poll Meta processing. **Published** requires platform confirmation; **Processing** remains distinct. Use **Check upload status** to revisit a pending Facebook Reel. Direct Facebook Reels currently require a vertical 9:16 export between 3 and 90 seconds, and publish publicly. Instagram Facebook Login uploads local files directly, waits for the media container to finish processing, then publishes it. Unknown outcomes are protected against blind retries.
+
+Official guides: [Page and linked Instagram discovery](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-facebook-login/get-started), [desktop/manual Facebook Login](https://developers.facebook.com/documentation/facebook-login/guides/advanced/manual-flow), [Facebook Reel publishing](https://developers.facebook.com/documentation/video-api/guides/reels-publishing).
+
+### Social dashboard
+
+Open **Dashboard** in the sidebar. Choose **All accounts · combined**, or select an individual Page/channel/account. Refresh reads platform statistics; it never posts videos. Requests are coalesced and limited to once a minute to reduce quota use.
+
+- YouTube: up to the latest **20 uploaded videos**, plus the channel subscriber count when visible. Uses the existing read authorization and verifies the channel ID.
+- Facebook: up to the latest **20 Page Reels**, their plays (including replays), likes, comments and shares when Meta grants insights access. Other reactions are not mislabeled as likes.
+- Instagram: up to **20 videos among the latest 100 media items**, with likes/comments and available Instagram-only views/shares. Organic Instagram views are used instead of crossposted Facebook totals. Audience is the professional account follower count.
+- TikTok: up to the latest **20 public videos**. When connecting, optionally request **video.list** and **user.info.stats** for dashboard metrics; the app must be approved for the requested scopes. Existing upload-only grants may need reconnection for statistics.
+- All saved accounts appear, including inactive destinations, managed connections and manual browser connections. Managed/manual routes without a supported statistics grant show **unavailable** rather than inventing figures. They remain usable for their existing publishing mode.
+
+Post metrics are lifetime counters for the displayed sample, **not whole-channel totals or a fixed date-range report**. Each combined metric shows how many accounts reported it; individual metrics show sampled-post coverage. Missing/hidden counts use **—**, actual zero remains **0**, failed refreshes retain clearly labeled stale individual values and exclude them from combined totals. Different platforms count views differently, and summed views are not unique viewers. Instagram insights can be delayed up to 48 hours. See [Instagram media insights](https://developers.facebook.com/documentation/instagram-platform/reference/instagram-media/insights) and [Facebook Reel insight metrics](https://developers.facebook.com/docs/graph-api/reference/video/video_insights/).
 
 ## Plugins live inside Clipmax
 

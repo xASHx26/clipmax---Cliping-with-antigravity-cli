@@ -6,6 +6,7 @@ const { join } = require('node:path');
 const { mkdirSync, existsSync, readFileSync, writeFileSync } = require('node:fs');
 const { randomBytes } = require('node:crypto');
 const { availablePort } = require('./port.cjs');
+const { openMetaAuth } = require('./meta-auth.cjs');
 let win, backend, appUrl, configPath, dataPath;
 const single = app.requestSingleInstanceLock();
 if (!single) app.quit();
@@ -47,6 +48,12 @@ async function start() {
     await shell.openExternal(url.href);
   });
   const trustedRenderer = event => event.sender === win.webContents && new URL(event.senderFrame.url).origin === appUrl;
+  ipcMain.handle('meta-auth', async (event, value) => {
+    if (!trustedRenderer(event)) throw new Error('Untrusted sign-in request.');
+    return openMetaAuth({ BrowserWindow, parent: win, value, complete: async input => {
+      await fetch(`${appUrl}/api/oauth/meta/callback`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal: AbortSignal.timeout(120000) });
+    } });
+  });
   ipcMain.handle('antigravity-usage', async event => {
     if(!trustedRenderer(event))throw new Error('Untrusted usage request.');
     const dir=join(home,'ai-usage');mkdirSync(dir,{recursive:true});

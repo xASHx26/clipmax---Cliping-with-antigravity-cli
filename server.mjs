@@ -9,8 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { validateSource, importWindow, run, parseVtt, validateClips, clipSrt, renderArgs } from './lib/core.mjs';
 import { analyze } from './lib/ai.mjs';
 import { generateMetadata, cleanStreamerName, streamerNameFor, creditStreamer } from './lib/metadata.mjs';
-import { publish, platforms, connectionStatus, rejectedPublication } from './lib/publish.mjs';
+import { publish, platforms, connectionStatus, rejectedPublication, facebookPublicationStatus } from './lib/publish.mjs';
 import { Connections } from './lib/connections.mjs';
+import { SocialDashboard } from './lib/social-dashboard.mjs';
 import { transcribe } from './lib/transcribe.mjs';
 import { AppMcp } from './lib/mcp.mjs';
 import { updateStage, mediaProgress, downloadProgress } from './lib/progress.mjs';
@@ -38,6 +39,7 @@ const jobs = new Map();
 await mkdir(dataDir, { recursive: true });
 const connections = new Connections(process.env.CLIPMAX_SETTINGS_DIR || dataDir, process.env.CLIPMAX_VAULT_KEY);
 await connections.load();
+const socialDashboard = new SocialDashboard(connections);
 const managed = new ManagedPublishing(connections);
 const mcp = new AppMcp(connections, `http://127.0.0.1:${port}`);
 for (const name of await readdir(dataDir)) {
@@ -277,7 +279,7 @@ async function finishCompilation(job) {
 async function startPublishing(job, clips, targets, options, automatic = false) {
   if (job.status !== 'ready' || job.publishing || job.editing) throw new Error('Wait until this project is ready.');
   job.publishing = true;
-  let publishConfig;
+  let publishConfig, publishAccounts;
   try {
     const missing = clips.filter(clip => !clip.publicationMetadata || !clip.description || !clip.tags?.length || clip.publicationMetadata.streamerName !== streamerNameFor(job));
     if (missing.length) {
@@ -291,6 +293,7 @@ async function startPublishing(job, clips, targets, options, automatic = false) 
     }
     await managed.verify(targets,options);
     publishConfig = await connections.readyConfig(targets);
+    publishAccounts = Object.fromEntries(connections.summary().accounts.filter(account => account.active).map(account => [account.platform, account.id]));
     if (automatic && targets.some(platform => !connections.summary().accounts.some(account => account.id === job.autoUpload.accountIds[platform] && account.platform === platform && account.active && account.mode !== 'browser'))) throw new Error('An auto-upload account changed. Review your clips and publish manually.');
     if (targets.some(p => !connectionStatus(publishConfig)[p])) throw new Error('Add a verified automatic connection for every selected platform. Instagram Login mode also needs a public media URL; Facebook Login mode supports direct file upload.');
     if (automatic) job.autoUpload.state = 'uploading';
@@ -304,10 +307,10 @@ async function startPublishing(job, clips, targets, options, automatic = false) 
     try {
       for (const clip of clips) for (const platform of targets) {
         if (clip.publications[platform]) continue;
-        clip.publications[platform] = { status: 'uploading', at: new Date().toISOString() };
+        clip.publications[platform] = { status: 'uploading', accountId: publishAccounts[platform], at: new Date().toISOString() };
         await stage(job, `upload:${platform}`, { state: 'running', percent: null, message: 'Connecting to platform' }, clip.id);
         try {
-          clip.publications[platform] = { ...await publish(platform, job, clip, join(dataDir, job.id, `${clip.id}.mp4`), options, publishConfig, value => progress(job, `upload:${platform}`, { ...value, state: 'running' }, clip.id)), at: new Date().toISOString() };
+          clip.publications[platform] = { ...await publish(platform, job, clip, join(dataDir, job.id, `${clip.id}.mp4`), options, publishConfig, value => progress(job, `upload:${platform}`, { ...value, state: 'running' }, clip.id)), accountId: publishAccounts[platform], at: new Date().toISOString() };
           const result=clip.publications[platform];
           await stage(job, `upload:${platform}`, { state: result.status==='failed'?'failed':result.status==='action_required'?'waiting':'done', message: result.status==='failed'?result.error:result.status==='action_required'?'Finish posting on the platform':result.status==='published'?'Published':'Upload accepted · platform may still process' }, clip.id);
         } catch (error) {
@@ -407,6 +410,12 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { connections: connected, accounts: connections.summary(), publisher:managed.summary(), platformNames:PLATFORM_NAMES, downloader, provider: process.env.AI_PROVIDER || 'antigravity', model: process.env.AI_MODEL || '', geminiConfigured: connections.summary().geminiConfigured });
     }
     if (req.method === 'GET' && path === '/api/connections') return json(res, 200, connections.summary());
+    if (req.method === 'GET' && path === '/api/social/dashboard') return json(res, 200, socialDashboard.snapshot());
+    if (req.method === 'POST' && path === '/api/social/dashboard/refresh') return json(res, 202, socialDashboard.refresh());
+    if (req.method === 'POST' && path === '/api/connections/meta/discover') return json(res, 200, await connections.discoverMeta(await body(req)));
+    if (req.method === 'POST' && path === '/api/connections/meta/select') return json(res, 201, await connections.connectMeta(await body(req)));
+    const metaPages = path.match(/^\/api\/connections\/meta\/([a-f0-9]{48})\/pages$/);
+    if (req.method === 'GET' && metaPages) return json(res, 200, connections.metaPages(metaPages[1]));
     if(req.method==='POST'&&path==='/api/publisher/configure')return json(res,200,await managed.configure(await body(req)));
     if(req.method==='POST'&&path==='/api/publisher/profile')return json(res,201,await managed.createProfile(await body(req)));
     if(req.method==='POST'&&path==='/api/publisher/connect')return json(res,200,await managed.connect(await body(req)));
@@ -418,13 +427,14 @@ const server = http.createServer(async (req, res) => {
     if (accountAction && req.method === 'POST' && accountAction[2]) return json(res, 200, await connections.activate(accountAction[1]));
     if (accountAction && req.method === 'DELETE') return json(res, 200, await connections.remove(accountAction[1]));
     if (req.method === 'POST' && path === '/api/oauth/start') return json(res, 200, await connections.beginOAuth(await body(req), `http://127.0.0.1:${port}`));
+    if (req.method === 'POST' && path === '/api/oauth/meta/callback') { const input = await body(req); await connections.callback('meta', new URLSearchParams({ state: String(input.state || ''), code: String(input.code || ''), error: String(input.error || '') })); return json(res, 200, { status: 'selecting' }); }
     const oauthStatus = path.match(/^\/api\/oauth\/([a-f0-9]{48})$/);
     if (req.method === 'GET' && oauthStatus) return json(res, 200, connections.oauthStatus(oauthStatus[1]));
-    const callback = path.match(/^\/oauth\/callback\/(youtube|tiktok)$/);
+    const callback = path.match(/^\/oauth\/callback\/(youtube|tiktok|meta)$/);
     if (req.method === 'GET' && callback) {
       try { await connections.callback(callback[1], new URL(req.url, `http://127.0.0.1:${port}`).searchParams); }
       catch { res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }); res.end('Sign-in did not complete. Return to Clipmax to see the error and try again.'); return; }
-      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }); res.end('Account connected. You can close this tab and return to Clipmax Studio.'); return;
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }); res.end(callback[1] === 'meta' ? 'Sign-in complete. Return to Clipmax and choose the Facebook Page and Instagram account to connect.' : 'Account connected. You can close this tab and return to Clipmax Studio.'); return;
     }
     if (req.method === 'GET' && path === '/api/jobs') return json(res, 200, [...jobs.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
     const deletion = path.match(/^\/api\/jobs\/([a-f0-9-]{36})$/);
@@ -587,7 +597,18 @@ const server = http.createServer(async (req, res) => {
     if(req.method==='POST'&&publicationStatus){
       const job=getJob(publicationStatus[1]);if(job.publishing||job.editing)throw new Error('Wait for the current operation to finish.');
       for(const clip of job.clips||[])for(const [platform,result]of Object.entries(clip.publications||{}))if(result.provider==='upload-post'&&result.requestId&&result.status==='processing'){
-        const next=await managedStatus(platform,result.requestId,managed.key());clip.publications[platform]={...next,at:result.at};updateStage(job,`upload:${platform}`,{state:next.status==='failed'?'failed':next.status==='action_required'?'waiting':'done',message:next.status==='published'?'Published':next.status==='processing'?'Platform still processing':next.error||'Upload accepted'},clip.id);
+        const next=await managedStatus(platform,result.requestId,managed.key());clip.publications[platform]={...next,accountId:result.accountId,at:result.at};updateStage(job,`upload:${platform}`,{state:next.status==='failed'?'failed':next.status==='action_required'?'waiting':'done',message:next.status==='published'?'Published':next.status==='processing'?'Platform still processing':next.error||'Upload accepted'},clip.id);
+      }
+      for (const clip of job.clips || []) {
+        const result = clip.publications?.facebook;
+        if (result?.status !== 'processing' || result.provider) continue;
+        const account = connections.state.accounts.find(account => account.id === result.accountId && account.platform === 'facebook' && !account.provider);
+        if (!account) throw new Error('Reconnect the original Facebook Page to check these Reels.');
+        await connections.refreshAccount(account);
+        const next = await facebookPublicationStatus(result.id, account.credentials.FACEBOOK_PAGE_ACCESS_TOKEN, process.env.META_API_VERSION || 'v27.0');
+        clip.publications.facebook = { ...result, ...next };
+        updateStage(job, 'upload:facebook', { state: next.status === 'failed' ? 'failed' : 'done', message: next.status === 'published' ? 'Published' : next.error || 'Facebook is still processing' }, clip.id);
+        await save(job);
       }
       await save(job);return json(res,200,job);
     }
@@ -610,7 +631,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 202, job);
     }
     if (req.method === 'GET' && /^\/media\/[a-f0-9-]{36}\/clip-(?:[1-9]|10)\.(mp4|srt)$/.test(path)) return await serveFile(req, res, join(dataDir, ...path.split('/').slice(2)));
-    const pages = { '/': 'index.html', '/app.js': 'app.js', '/workflow.js': 'workflow.js', '/workflow.css': 'workflow.css', '/style.css': 'style.css' };
+    const pages = { '/': 'index.html', '/app.js': 'app.js', '/social.js': 'social.js', '/social.css': 'social.css', '/workflow.js': 'workflow.js', '/workflow.css': 'workflow.css', '/style.css': 'style.css' };
     if (req.method === 'GET' && pages[path]) return await serveFile(req, res, join(root, 'public', pages[path]));
     json(res, 404, { error: 'Not found.' });
   } catch (e) { if (!res.headersSent) json(res, e.code === 'ENOENT' ? 404 : 400, { error: sanitize(e.message) }); else res.destroy(); }
