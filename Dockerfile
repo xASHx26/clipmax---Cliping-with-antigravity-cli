@@ -53,11 +53,13 @@ COPY --from=whisper-build /opt/whisper /opt/whisper
 COPY package.json package-lock.json server.mjs README.md ./
 COPY lib ./lib
 COPY desktop/port.cjs ./desktop/port.cjs
+COPY desktop/meta-auth.cjs ./desktop/meta-auth.cjs
 COPY public ./public
 COPY test ./test
 COPY docker ./docker
 COPY scripts/verify-container.mjs ./scripts/verify-container.mjs
 COPY scripts/verify-sound-direction.mjs ./scripts/verify-sound-direction.mjs
+COPY scripts/verify-social-api.mjs ./scripts/verify-social-api.mjs
 RUN mkdir -p /var/lib/clipmax /home/node/.gemini /home/node/.config /home/node/.cache \
     && chown -R node:node /var/lib/clipmax /home/node
 ENV NODE_ENV=production PORT=4310 CLIPMAX_BIND_HOST=0.0.0.0 \
